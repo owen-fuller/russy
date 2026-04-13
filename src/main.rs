@@ -34,6 +34,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use walkdir::WalkDir;
 
 const INDEX_FILE: &str = "music_library_index.bin";
+const UI_STATE_FILE: &str = "russy_state.json";
 const ART_PADDING: u16 = 0;
 const ENABLE_ARTWORK: bool = true;
 const COLOR_STATUS_BG: Color = Color::Rgb(28, 30, 34);
@@ -76,14 +77,14 @@ pub struct Track {
     path: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum ActivePane {
     Artists,
     Albums,
     Tracks,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum LayoutMode {
     Full,
     TracksArt,
@@ -101,6 +102,15 @@ struct SearchMatch {
 struct LibraryLoad {
     receiver: mpsc::Receiver<io::Result<Library>>,
     started_at: Instant,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedState {
+    layout_mode: LayoutMode,
+    active_pane: ActivePane,
+    artist_index: usize,
+    album_index: usize,
+    track_index: usize,
 }
 
 pub struct App {
@@ -262,6 +272,7 @@ impl App {
             KeyCode::Char('[') => self.prev_track(),
             KeyCode::Char('c') | KeyCode::Char(' ') => self.toggle_pause(),
             KeyCode::Char('s') => self.shuffle_artists(),
+            KeyCode::Char('r') => self.reset_sorted_view(),
             KeyCode::Enter => self.handle_enter(),
             KeyCode::Char(':') => self.enter_command_mode(),
             KeyCode::Char('/') => self.enter_search_mode(),
@@ -419,6 +430,39 @@ impl App {
         }
 
         self.status_message = Some("Artists shuffled.".to_string());
+        self.clear_status_on_next_keypress = true;
+    }
+
+    fn reset_sorted_view(&mut self) {
+        self.library
+            .artists
+            .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        for artist in &mut self.library.artists {
+            artist
+                .albums
+                .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            for album in &mut artist.albums {
+                album.tracks.sort_by(|a, b| {
+                    let a_num = a.track_number.unwrap_or(u32::MAX);
+                    let b_num = b.track_number.unwrap_or(u32::MAX);
+                    a_num.cmp(&b_num).then_with(|| a.title.cmp(&b.title))
+                });
+            }
+        }
+
+        self.artist_index = 0;
+        self.album_index = 0;
+        self.track_index = 0;
+        self.artist_scroll = 0;
+        self.album_scroll = 0;
+        self.track_scroll = 0;
+        self.active_pane = if self.layout_mode == LayoutMode::Full {
+            ActivePane::Artists
+        } else {
+            ActivePane::Tracks
+        };
+        self.clear_search_state();
+        self.status_message = Some("View reset to default order.".to_string());
         self.clear_status_on_next_keypress = true;
     }
 
@@ -1002,10 +1046,51 @@ impl App {
         self.search_match_index = index as usize;
         self.apply_search_match(self.search_match_index);
     }
+
+    fn persisted_state(&self) -> PersistedState {
+        PersistedState {
+            layout_mode: self.layout_mode,
+            active_pane: self.active_pane,
+            artist_index: self.artist_index,
+            album_index: self.album_index,
+            track_index: self.track_index,
+        }
+    }
+
+    fn apply_persisted_state(&mut self, state: PersistedState) {
+        self.layout_mode = state.layout_mode;
+
+        let artist_len = self.library.artists.len();
+        self.artist_index = state.artist_index.min(artist_len.saturating_sub(1));
+
+        let album_len = self
+            .library
+            .artists
+            .get(self.artist_index)
+            .map(|artist| artist.albums.len())
+            .unwrap_or(0);
+        self.album_index = state.album_index.min(album_len.saturating_sub(1));
+
+        let track_len = self
+            .library
+            .artists
+            .get(self.artist_index)
+            .and_then(|artist| artist.albums.get(self.album_index))
+            .map(|album| album.tracks.len())
+            .unwrap_or(0);
+        self.track_index = state.track_index.min(track_len.saturating_sub(1));
+
+        self.active_pane = if self.layout_mode == LayoutMode::Full {
+            state.active_pane
+        } else {
+            ActivePane::Tracks
+        };
+    }
 }
 
 impl Drop for App {
     fn drop(&mut self) {
+        let _ = save_ui_state(&self.persisted_state());
         self.stop_player();
     }
 }
@@ -1557,7 +1642,11 @@ fn main() -> io::Result<()> {
     if is_alacritty || picker.protocol_type() != ProtocolType::Kitty {
         picker.set_protocol_type(ProtocolType::Halfblocks);
     }
-    ratatui::run(|terminal| App::new(library, picker).run(terminal))
+    let mut app = App::new(library, picker);
+    if let Some(state) = load_ui_state() {
+        app.apply_persisted_state(state);
+    }
+    ratatui::run(|terminal| app.run(terminal))
 }
 
 fn library_root() -> PathBuf {
@@ -1581,6 +1670,17 @@ fn load_library(root: &Path) -> io::Result<Library> {
         bincode::serialize(&library).map_err(|err| io::Error::new(io::ErrorKind::Other, err))?;
     fs::write(index_path, bytes)?;
     Ok(library)
+}
+
+fn load_ui_state() -> Option<PersistedState> {
+    let bytes = fs::read(UI_STATE_FILE).ok()?;
+    serde_json::from_slice::<PersistedState>(&bytes).ok()
+}
+
+fn save_ui_state(state: &PersistedState) -> io::Result<()> {
+    let bytes =
+        serde_json::to_vec(state).map_err(|err| io::Error::new(io::ErrorKind::Other, err))?;
+    fs::write(UI_STATE_FILE, bytes)
 }
 
 fn load_library_from_path(root: &Path) -> io::Result<Library> {
@@ -2219,5 +2319,40 @@ mod tests {
         let last = app.search_matches.len().saturating_sub(1);
         app.next_search_match(-1);
         assert_eq!(app.search_match_index, last);
+    }
+
+    #[test]
+    fn reset_sorted_view_restores_order_and_position() {
+        let library = build_library_for_search();
+        let mut app = App::new(library, Picker::halfblocks());
+
+        app.library.artists.swap(0, 1);
+        app.artist_index = 1;
+        app.album_index = 1;
+        app.track_index = 1;
+        app.artist_scroll = 1;
+        app.album_scroll = 1;
+        app.track_scroll = 1;
+        app.active_pane = ActivePane::Albums;
+        app.search_query = Some("an".to_string());
+        app.search_matches = vec![SearchMatch {
+            pane: ActivePane::Artists,
+            artist_index: 0,
+            album_index: None,
+            track_index: None,
+        }];
+
+        app.reset_sorted_view();
+
+        assert_eq!(app.library.artists[0].name, "Andromeda");
+        assert_eq!(app.artist_index, 0);
+        assert_eq!(app.album_index, 0);
+        assert_eq!(app.track_index, 0);
+        assert_eq!(app.artist_scroll, 0);
+        assert_eq!(app.album_scroll, 0);
+        assert_eq!(app.track_scroll, 0);
+        assert_eq!(app.active_pane, ActivePane::Artists);
+        assert!(app.search_query.is_none());
+        assert!(app.search_matches.is_empty());
     }
 }

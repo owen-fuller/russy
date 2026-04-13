@@ -1,6 +1,6 @@
 # russy
 
-Terminal music player written in Rust (`ratatui` + `crossterm`). 
+Terminal music player written in Rust (ratatui + ratatui-image + crossterm). 
 Built because I wanted something like cmus with album art. 
 Only tested on OSX, but should be Unix friendly.
 
@@ -28,7 +28,8 @@ Add your music library from command mode:
 1. Press `:`
 2. Run `add <path-to-music-folder>`
 
- Library cached in `music_library_index.bin`.
+Library metadata is cached in `music_library_index.bin`.
+UI state (layout and selected artist/album/track position) is saved in `russy_state.json`.
 
 ## Keybinds
 
@@ -45,6 +46,7 @@ Add your music library from command mode:
 | `[` / `]` | Previous / next track |
 | `↑` / `↓` | Volume up/down by 5 |
 | `←` / `→` | Seek -10s / +10s |
+| `r` | Reset to default sorted view and first position |
 | `1` | Full layout |
 | `2` | Tracks + artwork layout |
 | `3` | Artwork-only layout |
