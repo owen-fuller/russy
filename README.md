@@ -1,10 +1,14 @@
 # russy
 
-Terminal music player written in Rust (`ratatui` + `crossterm`) with:
-- Artist / album / track navigation
+Terminal music player written in Rust (`ratatui` + `crossterm`). 
+Built because I wanted something like cmus with album art. 
+Only tested on OSX, but should be Unix friendly.
+
+Features:
+- Vim bindings
 - Search and command modes
-- Album artwork display
-- MPV-backed playback controls
+- Album artwork display, works best with kitty term
+- MPV backend
 
 ## Requirements
 
@@ -19,12 +23,12 @@ Terminal music player written in Rust (`ratatui` + `crossterm`) with:
 cargo run --release
 ```
 
-On first run (or any time), add your music library from command mode:
+Add your music library from command mode:
 
 1. Press `:`
 2. Run `add <path-to-music-folder>`
 
-The app caches library metadata in `music_library_index.bin`.
+ Library cached in `music_library_index.bin`.
 
 ## Keybinds
 
@@ -74,5 +78,5 @@ Supported commands:
 
 ## Notes
 
-- While the library is loading, only `q` is handled.
 - Supported audio extensions include: `mp3`, `flac`, `wav`, `m4a`, `aac`, `ogg`, `opus`, `wma`, `aiff`, `alac`.
+- Searches for album art in the album directory, then uses song metadata if none found.
