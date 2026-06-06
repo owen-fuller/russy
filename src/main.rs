@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
+    env,
     fs,
     io::{self, BufRead, BufReader, Write},
     path::{Path, PathBuf},
@@ -33,7 +34,7 @@ use serde_json::Value;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use walkdir::WalkDir;
 
-const INDEX_FILE: &str = "music_library_index.bin";
+const INDEX_FILE: &str = "russy_library.bin";
 const UI_STATE_FILE: &str = "russy_state.json";
 const ART_PADDING: u16 = 0;
 const ENABLE_ARTWORK: bool = true;
@@ -844,8 +845,8 @@ impl App {
                 Ok(())
             }
             "clear" => {
-                let index_path = Path::new(INDEX_FILE);
-                let _ = fs::remove_file(index_path);
+                let index_path = library_index_path();
+                let _ = fs::remove_file(&index_path);
                 self.library = Library::default();
                 self.artist_index = 0;
                 self.album_index = 0;
@@ -1657,9 +1658,19 @@ fn library_root() -> PathBuf {
     PathBuf::from("music_library")
 }
 
+fn library_index_path() -> PathBuf {
+    if let Some(home) = env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join(".config")
+            .join("russy")
+            .join(INDEX_FILE);
+    }
+    PathBuf::from(".config").join("russy").join(INDEX_FILE)
+}
+
 fn load_library(root: &Path) -> io::Result<Library> {
-    let index_path = Path::new(INDEX_FILE);
-    if let Ok(bytes) = fs::read(index_path) {
+    let index_path = library_index_path();
+    if let Ok(bytes) = fs::read(&index_path) {
         if let Ok(library) = bincode::deserialize::<Library>(&bytes) {
             return Ok(library);
         }
@@ -1668,7 +1679,10 @@ fn load_library(root: &Path) -> io::Result<Library> {
     let library = scan_library(root)?;
     let bytes =
         bincode::serialize(&library).map_err(|err| io::Error::new(io::ErrorKind::Other, err))?;
-    fs::write(index_path, bytes)?;
+    if let Some(parent) = index_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&index_path, bytes)?;
     Ok(library)
 }
 
@@ -1684,12 +1698,15 @@ fn save_ui_state(state: &PersistedState) -> io::Result<()> {
 }
 
 fn load_library_from_path(root: &Path) -> io::Result<Library> {
-    let index_path = Path::new(INDEX_FILE);
-    let _ = fs::remove_file(index_path);
+    let index_path = library_index_path();
+    let _ = fs::remove_file(&index_path);
     let library = scan_library(root)?;
     let bytes =
         bincode::serialize(&library).map_err(|err| io::Error::new(io::ErrorKind::Other, err))?;
-    fs::write(index_path, bytes)?;
+    if let Some(parent) = index_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&index_path, bytes)?;
     Ok(library)
 }
 

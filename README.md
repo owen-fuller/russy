@@ -28,7 +28,7 @@ Add your music library from command mode:
 1. Press `:`
 2. Run `add <path-to-music-folder>`
 
-Library metadata is cached in `music_library_index.bin`.
+Library metadata is cached in `~/.config/russy/russy_library.bin`.
 UI state (layout and selected artist/album/track position) is saved in `russy_state.json`.
 
 ## Keybinds
