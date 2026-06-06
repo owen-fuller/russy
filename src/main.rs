@@ -1668,6 +1668,16 @@ fn library_index_path() -> PathBuf {
     PathBuf::from(".config").join("russy").join(INDEX_FILE)
 }
 
+fn ui_state_path() -> PathBuf {
+    if let Some(home) = env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join(".config")
+            .join("russy")
+            .join(UI_STATE_FILE);
+    }
+    PathBuf::from(".config").join("russy").join(UI_STATE_FILE)
+}
+
 fn load_library(root: &Path) -> io::Result<Library> {
     let index_path = library_index_path();
     if let Ok(bytes) = fs::read(&index_path) {
@@ -1687,14 +1697,18 @@ fn load_library(root: &Path) -> io::Result<Library> {
 }
 
 fn load_ui_state() -> Option<PersistedState> {
-    let bytes = fs::read(UI_STATE_FILE).ok()?;
+    let bytes = fs::read(ui_state_path()).ok()?;
     serde_json::from_slice::<PersistedState>(&bytes).ok()
 }
 
 fn save_ui_state(state: &PersistedState) -> io::Result<()> {
     let bytes =
         serde_json::to_vec(state).map_err(|err| io::Error::new(io::ErrorKind::Other, err))?;
-    fs::write(UI_STATE_FILE, bytes)
+    let path = ui_state_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, bytes)
 }
 
 fn load_library_from_path(root: &Path) -> io::Result<Library> {

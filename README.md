@@ -23,13 +23,21 @@ Features:
 cargo run --release
 ```
 
+## Install
+
+From a local clone:
+
+```bash
+cargo install --path .
+```
+
 Add your music library from command mode:
 
 1. Press `:`
 2. Run `add <path-to-music-folder>`
 
 Library metadata is cached in `~/.config/russy/russy_library.bin`.
-UI state (layout and selected artist/album/track position) is saved in `russy_state.json`.
+UI state (layout and selected artist/album/track position) is saved in `~/.config/russy/russy_state.json`.
 
 ## Keybinds
 
